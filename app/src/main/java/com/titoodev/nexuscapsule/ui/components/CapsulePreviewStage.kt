@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -50,7 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -59,15 +59,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titoodev.nexuscapsule.core.device.DeviceProfile
+import com.titoodev.nexuscapsule.core.overlay.OverlayGeometryCalculator
 import com.titoodev.nexuscapsule.domain.model.CapsuleDisplayMode
 import com.titoodev.nexuscapsule.domain.model.CapsulePreferences
 import com.titoodev.nexuscapsule.domain.model.CapsuleStyle
-import com.titoodev.nexuscapsule.domain.model.ColorSource
 import com.titoodev.nexuscapsule.ui.state.PreviewScenario
 
 /**
- * Interactive design preview stage that renders the capsule over a calibrated representation
- * of the active Google Pixel status bar and punch-hole camera cutout using live preferences.
+ * Interactive design preview stage that renders the pure black capsule over a calibrated
+ * representation of the active Google Pixel status bar and punch-hole camera cutout.
  */
 @Composable
 fun CapsulePreviewStage(
@@ -138,24 +138,14 @@ fun CapsulePreviewStage(
         label = "capsuleAlpha"
     )
 
-    val capsuleBackgroundTarget = when (preferences.colors.colorSource) {
-        ColorSource.CUSTOM -> Color(preferences.colors.customBackgroundArgb)
-        ColorSource.DYNAMIC_MATERIAL_YOU -> MaterialTheme.colorScheme.inverseSurface
-        ColorSource.WALLPAPER_ADAPTIVE -> MaterialTheme.colorScheme.surfaceContainerHighest
+    // Pure Black container identity for the floating capsule
+    val capsuleBg by animateColorAsState(Color(0xFF000000), tween(animConfig.durationMs), label = "bg")
+    val capsuleFg by animateColorAsState(Color(0xFFFFFFFF), tween(animConfig.durationMs), label = "fg")
+    val capsuleAccentTarget = if (preferences.colors.customAccentArgb != 0xFFFFFFFFL) {
+        Color(preferences.colors.customAccentArgb)
+    } else {
+        Color(0xFFFFFFFF)
     }
-    val capsuleTextTarget = when (preferences.colors.colorSource) {
-        ColorSource.CUSTOM -> Color(preferences.colors.customTextArgb)
-        ColorSource.DYNAMIC_MATERIAL_YOU -> MaterialTheme.colorScheme.inverseOnSurface
-        ColorSource.WALLPAPER_ADAPTIVE -> MaterialTheme.colorScheme.onSurface
-    }
-    val capsuleAccentTarget = when (preferences.colors.colorSource) {
-        ColorSource.CUSTOM -> Color(preferences.colors.customAccentArgb)
-        ColorSource.DYNAMIC_MATERIAL_YOU -> MaterialTheme.colorScheme.primary
-        ColorSource.WALLPAPER_ADAPTIVE -> MaterialTheme.colorScheme.tertiary
-    }
-
-    val capsuleBg by animateColorAsState(capsuleBackgroundTarget, tween(animConfig.durationMs), label = "bg")
-    val capsuleFg by animateColorAsState(capsuleTextTarget, tween(animConfig.durationMs), label = "fg")
     val capsuleAccent by animateColorAsState(capsuleAccentTarget, tween(animConfig.durationMs), label = "accent")
 
     val stageHeight = if (displayMode == CapsuleDisplayMode.EXPANDED) 264.dp else 132.dp
@@ -163,6 +153,12 @@ fun CapsulePreviewStage(
 
     val cutoutSizeDp = (deviceProfile?.cutoutGeometry?.heightDp ?: 24f).coerceIn(18f, 30f).dp
     val cutoutTopDp = (deviceProfile?.cutoutGeometry?.topDp ?: 10f).coerceIn(6f, 20f).dp
+
+    val wings = OverlayGeometryCalculator.calculateCompactWings(
+        capsuleWidthDp = animatedWidth.value,
+        cutoutWidthDp = cutoutSizeDp.value,
+        cameraMarginDp = appearance.cameraMarginDp.coerceAtLeast(6f)
+    )
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -219,7 +215,6 @@ fun CapsulePreviewStage(
                 val topPosition = (cutoutTopDp - appearance.cameraMarginDp.dp * 0.25f + appearance.verticalOffsetDp.dp)
                     .coerceAtLeast(4.dp)
                 val shape = RoundedCornerShape(animatedCorner)
-                val elevation = if (appearance.showShadow) appearance.shadowElevationDp.dp else 0.dp
 
                 Box(
                     modifier = Modifier
@@ -228,22 +223,10 @@ fun CapsulePreviewStage(
                         .width(animatedWidth)
                         .height(animatedHeight)
                         .alpha(animatedAlpha)
-                        .shadow(elevation = elevation, shape = shape, clip = false)
                         .clip(shape)
                         .background(capsuleBg)
-                        .then(
-                            if (appearance.showBorder) {
-                                Modifier.border(
-                                    width = appearance.borderWidthDp.dp,
-                                    color = capsuleFg.copy(alpha = appearance.borderAlpha),
-                                    shape = shape
-                                )
-                            } else {
-                                Modifier
-                            }
-                        )
                         .clickable { onToggleExpand() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
@@ -257,30 +240,104 @@ fun CapsulePreviewStage(
                         when (mode) {
                             CapsuleDisplayMode.HIDDEN -> Unit
                             CapsuleDisplayMode.MINIMIZED -> {
-                                MinimizedCapsuleContent(
-                                    scenario = currentScenario,
-                                    accentColor = capsuleAccent,
-                                    iconSize = (appearance.iconSizeDp * 0.8f).dp
+                                PreviewCompactWingsRow(
+                                    leftWingWidthDp = wings.leftWingWidthDp,
+                                    clearanceWidthDp = wings.clearanceWidthDp,
+                                    rightWingWidthDp = wings.rightWingWidthDp,
+                                    leftContent = {
+                                        Icon(
+                                            imageVector = scenarioIcon(currentScenario),
+                                            contentDescription = null,
+                                            tint = capsuleAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    rightContent = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(capsuleAccent)
+                                        )
+                                    }
                                 )
                             }
                             CapsuleDisplayMode.COMPACT -> {
-                                CompactCapsuleContent(
-                                    scenario = currentScenario,
-                                    style = appearance.style,
-                                    fgColor = capsuleFg,
-                                    accentColor = capsuleAccent,
-                                    iconSize = appearance.iconSizeDp.dp,
-                                    textSizeSp = appearance.textSizeSp,
-                                    animateWaves = animConfig.enableMediaWaveAnimation
+                                PreviewCompactWingsRow(
+                                    leftWingWidthDp = wings.leftWingWidthDp,
+                                    clearanceWidthDp = wings.clearanceWidthDp,
+                                    rightWingWidthDp = wings.rightWingWidthDp,
+                                    leftContent = {
+                                        Icon(
+                                            imageVector = scenarioIcon(currentScenario),
+                                            contentDescription = null,
+                                            tint = capsuleAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    rightContent = {
+                                        when (currentScenario) {
+                                            PreviewScenario.MEDIA -> {
+                                                if (animConfig.enableMediaWaveAnimation) {
+                                                    AnimatedAudioBars(color = capsuleAccent)
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Pause,
+                                                        contentDescription = null,
+                                                        tint = capsuleAccent,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                            PreviewScenario.NOTIFICATION -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(capsuleAccent)
+                                                )
+                                            }
+                                            PreviewScenario.DOWNLOAD -> {
+                                                Text(
+                                                    text = "68%",
+                                                    color = capsuleFg,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            PreviewScenario.IDLE, PreviewScenario.QUICK_CONTROLS -> {
+                                                Text(
+                                                    text = "92%",
+                                                    color = capsuleFg.copy(alpha = 0.85f),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
                                 )
                             }
                             CapsuleDisplayMode.TEMPORARY_NOTIFICATION -> {
-                                TemporaryNotificationCapsuleContent(
-                                    scenario = currentScenario,
-                                    fgColor = capsuleFg,
-                                    accentColor = capsuleAccent,
-                                    iconSize = appearance.iconSizeDp.dp,
-                                    textSizeSp = appearance.textSizeSp
+                                PreviewCompactWingsRow(
+                                    leftWingWidthDp = wings.leftWingWidthDp,
+                                    clearanceWidthDp = wings.clearanceWidthDp,
+                                    rightWingWidthDp = wings.rightWingWidthDp,
+                                    leftContent = {
+                                        Icon(
+                                            imageVector = scenarioIcon(currentScenario),
+                                            contentDescription = null,
+                                            tint = capsuleAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    rightContent = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(capsuleAccent)
+                                        )
+                                    }
                                 )
                             }
                             CapsuleDisplayMode.EXPANDED -> {
@@ -303,8 +360,8 @@ fun CapsulePreviewStage(
                     .padding(top = cutoutTopDp)
                     .size(cutoutSizeDp)
                     .clip(CircleShape)
-                    .background(Color(0xFF06070A))
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .background(Color(0xFF000000))
+                    .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
             )
 
             // Bottom calibration tag
@@ -322,185 +379,40 @@ fun CapsulePreviewStage(
 }
 
 @Composable
-private fun MinimizedCapsuleContent(
-    scenario: PreviewScenario,
-    accentColor: Color,
-    iconSize: Dp
-) {
-    val icon = when (scenario) {
-        PreviewScenario.IDLE -> Icons.Rounded.BatteryChargingFull
-        PreviewScenario.MEDIA -> Icons.Rounded.MusicNote
-        PreviewScenario.NOTIFICATION -> Icons.Rounded.NotificationsActive
-        PreviewScenario.DOWNLOAD -> Icons.Rounded.Download
-        PreviewScenario.QUICK_CONTROLS -> Icons.Rounded.FlashlightOn
-    }
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = accentColor,
-            modifier = Modifier.size(iconSize)
-        )
-    }
-}
-
-@Composable
-private fun CompactCapsuleContent(
-    scenario: PreviewScenario,
-    style: CapsuleStyle,
-    fgColor: Color,
-    accentColor: Color,
-    iconSize: Dp,
-    textSizeSp: Float,
-    animateWaves: Boolean
-) {
-    if (style == CapsuleStyle.CIRCULAR) {
-        Icon(
-            imageVector = Icons.Rounded.MusicNote,
-            contentDescription = null,
-            tint = accentColor,
-            modifier = Modifier.size(iconSize)
-        )
-        return
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        when (scenario) {
-            PreviewScenario.IDLE -> {
-                Icon(
-                    imageVector = Icons.Rounded.BatteryChargingFull,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(iconSize)
-                )
-                Text(
-                    text = "92%",
-                    color = fgColor,
-                    fontSize = textSizeSp.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-            PreviewScenario.MEDIA -> {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(iconSize)
-                )
-                if (animateWaves) {
-                    AnimatedAudioBars(color = accentColor)
-                } else {
-                    Text(
-                        text = "Play",
-                        color = fgColor,
-                        fontSize = textSizeSp.sp,
-                        maxLines = 1
-                    )
-                }
-            }
-            PreviewScenario.NOTIFICATION -> {
-                Icon(
-                    imageVector = Icons.Rounded.NotificationsActive,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(iconSize)
-                )
-                Text(
-                    text = "Nuevo",
-                    color = fgColor,
-                    fontSize = textSizeSp.sp,
-                    maxLines = 1
-                )
-            }
-            PreviewScenario.DOWNLOAD -> {
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(iconSize)
-                )
-                Text(
-                    text = "68%",
-                    color = fgColor,
-                    fontSize = textSizeSp.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            PreviewScenario.QUICK_CONTROLS -> {
-                Icon(
-                    imageVector = Icons.Rounded.FlashlightOn,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(iconSize)
-                )
-                Text(
-                    text = "Panel",
-                    color = fgColor,
-                    fontSize = textSizeSp.sp
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TemporaryNotificationCapsuleContent(
-    scenario: PreviewScenario,
-    fgColor: Color,
-    accentColor: Color,
-    iconSize: Dp,
-    textSizeSp: Float
+private fun PreviewCompactWingsRow(
+    leftWingWidthDp: Float,
+    clearanceWidthDp: Float,
+    rightWingWidthDp: Float,
+    leftContent: @Composable () -> Unit,
+    rightContent: @Composable () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Surface(
-            color = accentColor.copy(alpha = 0.2f),
-            shape = CircleShape,
-            modifier = Modifier.size(iconSize + 8.dp)
+        Box(
+            modifier = Modifier.width(leftWingWidthDp.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = when (scenario) {
-                        PreviewScenario.DOWNLOAD -> Icons.Rounded.Download
-                        PreviewScenario.MEDIA -> Icons.Rounded.MusicNote
-                        else -> Icons.Rounded.NotificationsActive
-                    },
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(iconSize)
-                )
-            }
+            leftContent()
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = when (scenario) {
-                    PreviewScenario.MEDIA -> "Reproduciendo en Spotify"
-                    PreviewScenario.DOWNLOAD -> "Descargando actualización.apk"
-                    PreviewScenario.QUICK_CONTROLS -> "Linterna activada"
-                    else -> "Mensaje entrante"
-                },
-                color = fgColor,
-                fontSize = textSizeSp.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "Vista previa de diseño en Fase 2",
-                color = fgColor.copy(alpha = 0.72f),
-                fontSize = (textSizeSp - 2f).coerceAtLeast(10f).sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Spacer(modifier = Modifier.width(clearanceWidthDp.dp))
+        Box(
+            modifier = Modifier.width(rightWingWidthDp.dp),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            rightContent()
         }
     }
+}
+
+private fun scenarioIcon(scenario: PreviewScenario): androidx.compose.ui.graphics.vector.ImageVector = when (scenario) {
+    PreviewScenario.IDLE -> Icons.Rounded.BatteryChargingFull
+    PreviewScenario.MEDIA -> Icons.Rounded.MusicNote
+    PreviewScenario.NOTIFICATION -> Icons.Rounded.NotificationsActive
+    PreviewScenario.DOWNLOAD -> Icons.Rounded.Download
+    PreviewScenario.QUICK_CONTROLS -> Icons.Rounded.FlashlightOn
 }
 
 @Composable
@@ -526,14 +438,14 @@ private fun ExpandedCapsuleContent(
                     Surface(
                         color = accentColor.copy(alpha = 0.22f),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.MusicNote,
                                 contentDescription = null,
                                 tint = accentColor,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     }
@@ -546,7 +458,7 @@ private fun ExpandedCapsuleContent(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "M83 • Vista previa multimedia",
+                            text = "M83 • Spotify",
                             color = fgColor.copy(alpha = 0.72f),
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
@@ -576,7 +488,7 @@ private fun ExpandedCapsuleContent(
                         modifier = Modifier.size(38.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Pause, null, tint = Color.Black, modifier = Modifier.size(20.dp))
                         }
                     }
                     Icon(Icons.Rounded.SkipNext, null, tint = fgColor, modifier = Modifier.size(iconSize + 4.dp))
@@ -624,7 +536,7 @@ private fun ExpandedCapsuleContent(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Las acciones reales y RemoteInput se conectarán en Fase 6.",
+                            text = "Detalles y acciones rápidas disponibles al expandir la cápsula.",
                             color = fgColor.copy(alpha = 0.78f),
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 2

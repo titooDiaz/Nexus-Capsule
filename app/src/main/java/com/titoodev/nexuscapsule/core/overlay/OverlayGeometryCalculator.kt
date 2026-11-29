@@ -17,7 +17,28 @@ data class OverlayWindowBounds(
     val shadowInsetPx: Int
 )
 
+data class CompactWingsGeometry(
+    val clearanceWidthDp: Float,
+    val leftWingWidthDp: Float,
+    val rightWingWidthDp: Float
+)
+
 object OverlayGeometryCalculator {
+
+    fun calculateCompactWings(
+        capsuleWidthDp: Float,
+        cutoutWidthDp: Float,
+        cameraMarginDp: Float
+    ): CompactWingsGeometry {
+        val safeMargin = cameraMarginDp.coerceAtLeast(6f)
+        val clearanceWidthDp = (cutoutWidthDp + 2 * safeMargin).coerceAtLeast(36f)
+        val availableWingWidthDp = ((capsuleWidthDp - clearanceWidthDp) / 2f).coerceAtLeast(20f)
+        return CompactWingsGeometry(
+            clearanceWidthDp = clearanceWidthDp,
+            leftWingWidthDp = availableWingWidthDp,
+            rightWingWidthDp = availableWingWidthDp
+        )
+    }
 
     fun calculateWindowBounds(
         profile: DeviceProfile,

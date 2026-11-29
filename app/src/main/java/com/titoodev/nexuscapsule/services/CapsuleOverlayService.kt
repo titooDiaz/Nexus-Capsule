@@ -35,7 +35,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -52,9 +51,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.input.pointer.pointerInput
-import com.titoodev.nexuscapsule.domain.model.CapsuleEvent
-import com.titoodev.nexuscapsule.domain.model.GestureType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -96,10 +92,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -130,10 +126,10 @@ import com.titoodev.nexuscapsule.data.media.AndroidMediaSessionMonitor
 import com.titoodev.nexuscapsule.data.media.MediaArtworkStore
 import com.titoodev.nexuscapsule.domain.model.CapsuleActivity
 import com.titoodev.nexuscapsule.domain.model.CapsuleDisplayMode
+import com.titoodev.nexuscapsule.domain.model.CapsuleEvent
 import com.titoodev.nexuscapsule.domain.model.CapsulePreferences
-import com.titoodev.nexuscapsule.domain.model.CapsuleStyle
 import com.titoodev.nexuscapsule.domain.model.CapsuleUiState
-import com.titoodev.nexuscapsule.domain.model.ColorSource
+import com.titoodev.nexuscapsule.domain.model.GestureType
 import com.titoodev.nexuscapsule.ui.theme.NexusCapsuleTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -760,20 +756,13 @@ private fun FloatingCapsuleOverlayContent(
     val animatedCorner by animateDpAsState(targetCorner, springDp, label = "overlayCorner")
     val animatedAlpha by animateFloatAsState(appearance.alpha, springFloat, label = "overlayAlpha")
 
-    val bgTarget = when (preferences.colors.colorSource) {
-        ColorSource.CUSTOM -> Color(preferences.colors.customBackgroundArgb)
-        ColorSource.DYNAMIC_MATERIAL_YOU -> Color(0xFF000000)
-        ColorSource.WALLPAPER_ADAPTIVE -> Color(0xFF0A0A0A)
-    }
-    val fgTarget = when (preferences.colors.colorSource) {
-        ColorSource.CUSTOM -> Color(preferences.colors.customTextArgb)
-        ColorSource.DYNAMIC_MATERIAL_YOU -> Color(0xFFFFFFFF)
-        ColorSource.WALLPAPER_ADAPTIVE -> Color(0xFFFFFFFF)
-    }
-    val accentTarget = when (preferences.colors.colorSource) {
-        ColorSource.CUSTOM -> Color(preferences.colors.customAccentArgb)
-        ColorSource.DYNAMIC_MATERIAL_YOU -> Color(0xFFFFFFFF)
-        ColorSource.WALLPAPER_ADAPTIVE -> Color(0xFFA0A0A0)
+    // The floating capsule container MUST ALWAYS be Pure Black (#000000) for camera integration
+    val bgTarget = Color(0xFF000000)
+    val fgTarget = Color(0xFFFFFFFF)
+    val accentTarget = if (preferences.colors.customAccentArgb != 0xFFFFFFFFL) {
+        Color(preferences.colors.customAccentArgb)
+    } else {
+        Color(0xFFFFFFFF)
     }
 
     val bgColor by animateColorAsState(bgTarget, tween(animConfig.durationMs), label = "overlayBg")
@@ -781,20 +770,23 @@ private fun FloatingCapsuleOverlayContent(
     val accentColor by animateColorAsState(accentTarget, tween(animConfig.durationMs), label = "overlayAccent")
 
     val shape = RoundedCornerShape(animatedCorner)
-    val shadowInset = bounds?.shadowInsetPx ?: 0
-    val shadowDp = if (appearance.showShadow) appearance.shadowElevationDp.dp else 0.dp
     val timeText = remember(displayMode, battery.percent, engineState.activeActivity?.id) {
         LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
     }
     val activeActivity = engineState.activeActivity
 
+    val cutoutWidthDp = deviceProfile?.cutoutGeometry?.widthDp ?: 26f
+    val cameraMarginDp = appearance.cameraMarginDp.coerceAtLeast(6f)
+    val wings = remember(targetWidth, cutoutWidthDp, cameraMarginDp) {
+        OverlayGeometryCalculator.calculateCompactWings(
+            capsuleWidthDp = targetWidth.value,
+            cutoutWidthDp = cutoutWidthDp,
+            cameraMarginDp = cameraMarginDp
+        )
+    }
+
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(
-                horizontal = if (shadowInset > 0) 2.dp else 0.dp,
-                vertical = if (shadowInset > 0) 2.dp else 0.dp
-            ),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -802,20 +794,8 @@ private fun FloatingCapsuleOverlayContent(
                 .width(animatedWidth)
                 .height(animatedHeight)
                 .alpha(animatedAlpha)
-                .shadow(elevation = shadowDp, shape = shape, clip = false)
                 .clip(shape)
                 .background(bgColor)
-                .then(
-                    if (appearance.showBorder) {
-                        Modifier.border(
-                            width = appearance.borderWidthDp.dp,
-                            color = fgColor.copy(alpha = appearance.borderAlpha),
-                            shape = shape
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
                 .pointerInput(displayMode) {
                     detectTapGestures(
                         onTap = { onToggleExpand() },
@@ -845,7 +825,7 @@ private fun FloatingCapsuleOverlayContent(
                         }
                     )
                 }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
             AnimatedContent(
@@ -859,67 +839,127 @@ private fun FloatingCapsuleOverlayContent(
                 when (mode) {
                     CapsuleDisplayMode.HIDDEN -> Unit
                     CapsuleDisplayMode.MINIMIZED -> {
-                        if (activity is CapsuleActivity.MediaActivity) {
-                            MediaArtworkThumb(
-                                activity = activity,
-                                accentColor = accentColor,
-                                size = (appearance.iconSizeDp * 0.9f).dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = activityIcon(activity),
-                                contentDescription = "Nexus Capsule",
-                                tint = accentColor,
-                                modifier = Modifier.size((appearance.iconSizeDp * 0.85f).dp)
-                            )
-                        }
+                        CompactCutoutClearanceRow(
+                            leftWingWidthDp = wings.leftWingWidthDp,
+                            clearanceWidthDp = wings.clearanceWidthDp,
+                            rightWingWidthDp = wings.rightWingWidthDp,
+                            leftContent = {
+                                if (activity is CapsuleActivity.MediaActivity) {
+                                    MediaArtworkThumb(
+                                        activity = activity,
+                                        accentColor = accentColor,
+                                        size = 20.dp,
+                                        cornerRadius = 5.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = activityIcon(activity),
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            },
+                            rightContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                )
+                            }
+                        )
                     }
                     CapsuleDisplayMode.COMPACT,
                     CapsuleDisplayMode.TEMPORARY_NOTIFICATION -> {
-                        if (appearance.style == CapsuleStyle.CIRCULAR &&
-                            mode == CapsuleDisplayMode.COMPACT
-                        ) {
-                            if (activity is CapsuleActivity.MediaActivity) {
-                                MediaArtworkThumb(
-                                    activity = activity,
-                                    accentColor = accentColor,
-                                    size = appearance.iconSizeDp.dp
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = activityIcon(activity),
-                                    contentDescription = "Nexus Capsule",
-                                    tint = accentColor,
-                                    modifier = Modifier.size(appearance.iconSizeDp.dp)
-                                )
-                            }
-                        } else if (activity is CapsuleActivity.MediaActivity) {
-                            CompactMediaRow(
-                                activity = activity,
-                                fgColor = fgColor,
-                                accentColor = accentColor,
-                                iconSize = (appearance.iconSizeDp * 0.95f).dp,
-                                textSizeSp = appearance.textSizeSp,
-                                animateWaves = animConfig.enableMediaWaveAnimation && activity.isPlaying
+                        if (activity is CapsuleActivity.MediaActivity) {
+                            // Section 3 strict compliance: Artwork on Left wing, Play/Pause icon on Right wing, Center is pure black camera clearance
+                            CompactCutoutClearanceRow(
+                                leftWingWidthDp = wings.leftWingWidthDp,
+                                clearanceWidthDp = wings.clearanceWidthDp,
+                                rightWingWidthDp = wings.rightWingWidthDp,
+                                leftContent = {
+                                    MediaArtworkThumb(
+                                        activity = activity,
+                                        accentColor = accentColor,
+                                        size = (appearance.iconSizeDp * 1.1f).coerceIn(20f, 26f).dp,
+                                        cornerRadius = 6.dp
+                                    )
+                                },
+                                rightContent = {
+                                    if (animConfig.enableMediaWaveAnimation && activity.isPlaying) {
+                                        OverlayAudioWaveIndicator(color = accentColor)
+                                    } else {
+                                        Icon(
+                                            imageVector = if (activity.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                             )
                         } else if (activity != null) {
-                            CompactActivityRow(
-                                activity = activity,
-                                fgColor = fgColor,
-                                accentColor = accentColor,
-                                iconSize = (appearance.iconSizeDp * 0.85f).dp,
-                                textSizeSp = appearance.textSizeSp,
-                                showIndexBadge = engineState.hasMultipleActivities,
-                                badgeText = "${engineState.activeIndex + 1}/${engineState.totalActivities}"
+                            CompactCutoutClearanceRow(
+                                leftWingWidthDp = wings.leftWingWidthDp,
+                                clearanceWidthDp = wings.clearanceWidthDp,
+                                rightWingWidthDp = wings.rightWingWidthDp,
+                                leftContent = {
+                                    Icon(
+                                        imageVector = activityIcon(activity),
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                rightContent = {
+                                    CompactActivityRightTrailing(
+                                        activity = activity,
+                                        accentColor = accentColor,
+                                        showIndexBadge = engineState.hasMultipleActivities,
+                                        badgeText = "${engineState.activeIndex + 1}/${engineState.totalActivities}"
+                                    )
+                                }
                             )
                         } else {
-                            IdleCompactRow(
-                                timeText = timeText,
-                                battery = battery,
-                                fgColor = fgColor,
-                                accentColor = accentColor,
-                                iconSize = (appearance.iconSizeDp * 0.85f).dp,
-                                textSizeSp = appearance.textSizeSp
+                            // Idle State
+                            CompactCutoutClearanceRow(
+                                leftWingWidthDp = wings.leftWingWidthDp,
+                                clearanceWidthDp = wings.clearanceWidthDp,
+                                rightWingWidthDp = wings.rightWingWidthDp,
+                                leftContent = {
+                                    Text(
+                                        text = timeText,
+                                        color = fgColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                },
+                                rightContent = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (battery.isCharging) {
+                                                Icons.Rounded.BatteryChargingFull
+                                            } else {
+                                                Icons.Rounded.BatteryStd
+                                            },
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "${battery.percent}%",
+                                            color = fgColor.copy(alpha = 0.85f),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             )
                         }
                     }
@@ -965,49 +1005,115 @@ private fun FloatingCapsuleOverlayContent(
     }
 }
 
+/**
+ * Three-part compact layout preventing UI content from being cut off by the hardware camera punch hole.
+ */
 @Composable
-private fun CompactMediaRow(
-    activity: CapsuleActivity.MediaActivity,
-    fgColor: Color,
-    accentColor: Color,
-    iconSize: Dp,
-    textSizeSp: Float,
-    animateWaves: Boolean
+private fun CompactCutoutClearanceRow(
+    leftWingWidthDp: Float,
+    clearanceWidthDp: Float,
+    rightWingWidthDp: Float,
+    leftContent: @Composable () -> Unit,
+    rightContent: @Composable () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Box(
+            modifier = Modifier.width(leftWingWidthDp.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
-            MediaArtworkThumb(
-                activity = activity,
-                accentColor = accentColor,
-                size = iconSize
-            )
-            Text(
-                text = activity.title,
-                color = fgColor,
-                fontSize = textSizeSp.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            leftContent()
         }
-        Spacer(modifier = Modifier.width(6.dp))
-        if (animateWaves) {
-            OverlayAudioWaveIndicator(color = accentColor)
-        } else {
-            Icon(
-                imageVector = if (activity.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(iconSize * 0.85f)
-            )
+
+        // Pure Black Cutout Clearance Area (Camera hole sits directly above this space)
+        Spacer(modifier = Modifier.width(clearanceWidthDp.dp))
+
+        Box(
+            modifier = Modifier.width(rightWingWidthDp.dp),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            rightContent()
+        }
+    }
+}
+
+@Composable
+private fun CompactActivityRightTrailing(
+    activity: CapsuleActivity,
+    accentColor: Color,
+    showIndexBadge: Boolean,
+    badgeText: String
+) {
+    if (showIndexBadge) {
+        Text(
+            text = badgeText,
+            color = accentColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    } else {
+        when (activity) {
+            is CapsuleActivity.CallActivity -> {
+                Text(
+                    text = "${activity.durationSeconds}s",
+                    color = accentColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            is CapsuleActivity.DownloadActivity -> {
+                Text(
+                    text = "${activity.progressPercent}%",
+                    color = accentColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            is CapsuleActivity.TimerActivity -> {
+                val sec = (activity.remainingMs / 1000).coerceAtLeast(0)
+                Text(
+                    text = "${sec}s",
+                    color = accentColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            is CapsuleActivity.NotificationActivity -> {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+            }
+            is CapsuleActivity.SystemControlActivity -> {
+                Text(
+                    text = "${activity.percent}%",
+                    color = accentColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            is CapsuleActivity.BatteryActivity -> {
+                Text(
+                    text = "${activity.levelPercent}%",
+                    color = accentColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+            }
         }
     }
 }
@@ -1065,9 +1171,10 @@ private fun ExpandedMediaCard(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 16.dp, bottom = 2.dp),
+            .padding(top = 14.dp, bottom = 4.dp, start = 4.dp, end = 4.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
+        // Top Row: Artwork + Song/Artist Info + Minimize & Close controls
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1083,7 +1190,7 @@ private fun ExpandedMediaCard(
                 MediaArtworkThumb(
                     activity = activity,
                     accentColor = accentColor,
-                    size = 40.dp,
+                    size = 42.dp,
                     cornerRadius = 10.dp
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -1091,6 +1198,7 @@ private fun ExpandedMediaCard(
                         text = activity.title,
                         color = fgColor,
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1137,6 +1245,7 @@ private fun ExpandedMediaCard(
             }
         }
 
+        // Progress Bar & Duration Labels
         Column(modifier = Modifier.fillMaxWidth()) {
             if (activity.durationMs > 0L) {
                 Slider(
@@ -1159,11 +1268,11 @@ private fun ExpandedMediaCard(
                     colors = SliderDefaults.colors(
                         thumbColor = accentColor,
                         activeTrackColor = accentColor,
-                        inactiveTrackColor = fgColor.copy(alpha = 0.2f)
+                        inactiveTrackColor = fgColor.copy(alpha = 0.22f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(22.dp)
+                        .height(20.dp)
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1177,17 +1286,18 @@ private fun ExpandedMediaCard(
                     Text(
                         text = AndroidMediaSessionMonitor.formatDurationMs(displayedMs),
                         color = fgColor.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.labelMedium
+                        style = MaterialTheme.typography.labelSmall
                     )
                     Text(
                         text = AndroidMediaSessionMonitor.formatDurationMs(activity.durationMs),
                         color = fgColor.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.labelMedium
+                        style = MaterialTheme.typography.labelSmall
                     )
                 }
             }
         }
 
+        // Playback Controls Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1216,7 +1326,7 @@ private fun ExpandedMediaCard(
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -1234,7 +1344,7 @@ private fun ExpandedMediaCard(
                     color = accentColor,
                     shape = CircleShape,
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .clickable { onPlayPause() }
                 ) {
@@ -1242,8 +1352,8 @@ private fun ExpandedMediaCard(
                         Icon(
                             imageVector = if (activity.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (activity.isPlaying) "Pausar" else "Reproducir",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
+                            tint = Color.Black,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
@@ -1372,108 +1482,6 @@ private fun OverlayAudioWaveIndicator(color: Color) {
 }
 
 @Composable
-private fun CompactActivityRow(
-    activity: CapsuleActivity,
-    fgColor: Color,
-    accentColor: Color,
-    iconSize: Dp,
-    textSizeSp: Float,
-    showIndexBadge: Boolean,
-    badgeText: String
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = activityIcon(activity),
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(iconSize)
-            )
-            Text(
-                text = activityPrimaryTitle(activity),
-                color = fgColor,
-                fontSize = textSizeSp.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Text(
-            text = if (showIndexBadge) badgeText else activityCompactTrailing(activity),
-            color = accentColor,
-            fontSize = (textSizeSp - 1.5f).coerceAtLeast(10f).sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun IdleCompactRow(
-    timeText: String,
-    battery: BatterySnapshot,
-    fgColor: Color,
-    accentColor: Color,
-    iconSize: Dp,
-    textSizeSp: Float
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(iconSize)
-            )
-            Text(
-                text = timeText,
-                color = fgColor,
-                fontSize = textSizeSp.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Icon(
-                imageVector = if (battery.isCharging) {
-                    Icons.Rounded.BatteryChargingFull
-                } else {
-                    Icons.Rounded.BatteryStd
-                },
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(iconSize)
-            )
-            Text(
-                text = "${battery.percent}%",
-                color = fgColor,
-                fontSize = textSizeSp.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
 private fun ExpandedActivityCard(
     activity: CapsuleActivity?,
     engineState: CapsuleUiState,
@@ -1491,7 +1499,7 @@ private fun ExpandedActivityCard(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 18.dp, bottom = 4.dp),
+            .padding(top = 14.dp, bottom = 4.dp, start = 4.dp, end = 4.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
@@ -1664,14 +1672,4 @@ private fun activitySecondarySubtitle(activity: CapsuleActivity): String = when 
     is CapsuleActivity.TimerActivity -> "${activity.remainingMs / 1000}s restantes"
     is CapsuleActivity.SystemControlActivity -> "${activity.percent}%"
     is CapsuleActivity.BatteryActivity -> if (activity.isCharging) "Cargando" else "Batería"
-}
-
-private fun activityCompactTrailing(activity: CapsuleActivity): String = when (activity) {
-    is CapsuleActivity.CallActivity -> "${activity.durationSeconds}s"
-    is CapsuleActivity.MediaActivity -> if (activity.isPlaying) "▶" else "❚❚"
-    is CapsuleActivity.NotificationActivity -> activity.appName
-    is CapsuleActivity.DownloadActivity -> "${activity.progressPercent}%"
-    is CapsuleActivity.TimerActivity -> "${activity.remainingMs / 1000}s"
-    is CapsuleActivity.SystemControlActivity -> "${activity.percent}%"
-    is CapsuleActivity.BatteryActivity -> "${activity.levelPercent}%"
 }
