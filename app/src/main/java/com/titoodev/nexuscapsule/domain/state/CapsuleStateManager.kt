@@ -25,8 +25,7 @@ import kotlinx.coroutines.launch
  * Central state engine for Nexus Capsule.
  *
  * Manages simultaneous [CapsuleActivity] entries, configurable priority ordering,
- * event TTL expiration without polling loops, non-intrusive interruption rules,
- * and automatic error recovery.
+ * event TTL expiration, timed state auto-collapse transitions, and error recovery.
  */
 class CapsuleStateManager(
     private val eventBus: CapsuleEventBus,
@@ -48,6 +47,7 @@ class CapsuleStateManager(
     private var currentDisplayMode: CapsuleDisplayMode = CapsuleDisplayMode.HIDDEN
     private var started = false
     private var expirationJob: Job? = null
+    private var autoCollapseTimerJob: Job? = null
     private var eventCollectorJob: Job? = null
     private var prefsCollectorJob: Job? = null
 
@@ -70,6 +70,7 @@ class CapsuleStateManager(
                         currentPreferences = prefs
                         if (!prefs.capsuleEnabled) {
                             currentDisplayMode = CapsuleDisplayMode.HIDDEN
+                            autoCollapseTimerJob?.cancel()
                         }
                         recomputeAndPublishLocked()
                     }
@@ -90,7 +91,9 @@ class CapsuleStateManager(
         synchronized(lock) {
             started = false
             expirationJob?.cancel()
+            autoCollapseTimerJob?.cancel()
             expirationJob = null
+            autoCollapseTimerJob = null
         }
         prefsCollectorJob?.cancel()
         eventCollectorJob?.cancel()
@@ -105,6 +108,9 @@ class CapsuleStateManager(
     fun requestDisplayMode(mode: CapsuleDisplayMode) {
         synchronized(lock) {
             currentDisplayMode = mode
+            if (mode == CapsuleDisplayMode.EXPANDED || mode == CapsuleDisplayMode.MINIMIZED) {
+                autoCollapseTimerJob?.cancel()
+            }
             recomputeAndPublishLocked()
         }
     }
@@ -141,6 +147,7 @@ class CapsuleStateManager(
             }
             if (activitiesById.isEmpty() && !currentPreferences.behavior.alwaysVisibleWhenIdle) {
                 currentDisplayMode = CapsuleDisplayMode.HIDDEN
+                autoCollapseTimerJob?.cancel()
             } else if (currentDisplayMode == CapsuleDisplayMode.EXPANDED && activitiesById.isEmpty()) {
                 currentDisplayMode = CapsuleDisplayMode.COMPACT
             }
@@ -153,6 +160,7 @@ class CapsuleStateManager(
         synchronized(lock) {
             activitiesById.clear()
             pinnedActivityId = null
+            autoCollapseTimerJob?.cancel()
             currentDisplayMode = if (currentPreferences.capsuleEnabled &&
                 currentPreferences.behavior.alwaysVisibleWhenIdle
             ) {
@@ -199,7 +207,9 @@ class CapsuleStateManager(
                 upsertActivityLocked(event.activity, now, promoteIfHigherOrIdle = true)
             }
             is CapsuleEvent.MediaChanged -> {
-                upsertActivityLocked(event.activity, now, promoteIfHigherOrIdle = false)
+                val existing = activitiesById[event.activity.id]?.activity as? CapsuleActivity.MediaActivity
+                val trackChanged = existing == null || existing.title != event.activity.title
+                upsertActivityLocked(event.activity, now, promoteIfHigherOrIdle = trackChanged)
             }
             is CapsuleEvent.MediaPaused -> {
                 val existing = activitiesById.values
@@ -227,6 +237,7 @@ class CapsuleStateManager(
                 }
                 if (activitiesById.isEmpty() && !currentPreferences.behavior.alwaysVisibleWhenIdle) {
                     currentDisplayMode = CapsuleDisplayMode.HIDDEN
+                    autoCollapseTimerJob?.cancel()
                 }
                 recomputeAndPublishLocked()
                 scheduleNextExpirationLocked()
@@ -254,6 +265,7 @@ class CapsuleStateManager(
                 }
                 if (activitiesById.isEmpty() && !currentPreferences.behavior.alwaysVisibleWhenIdle) {
                     currentDisplayMode = CapsuleDisplayMode.HIDDEN
+                    autoCollapseTimerJob?.cancel()
                 }
                 recomputeAndPublishLocked()
                 scheduleNextExpirationLocked()
@@ -363,6 +375,11 @@ class CapsuleStateManager(
             }
             is CapsuleEvent.CapsuleModeRequested -> {
                 currentDisplayMode = event.requestedMode
+                if (event.requestedMode == CapsuleDisplayMode.EXPANDED ||
+                    event.requestedMode == CapsuleDisplayMode.MINIMIZED
+                ) {
+                    autoCollapseTimerJob?.cancel()
+                }
                 recomputeAndPublishLocked()
             }
             is CapsuleEvent.GestureTriggered -> {
@@ -381,10 +398,12 @@ class CapsuleStateManager(
                 } else {
                     CapsuleDisplayMode.EXPANDED
                 }
+                autoCollapseTimerJob?.cancel()
                 recomputeAndPublishLocked()
             }
             GestureAction.MINIMIZE_CAPSULE -> {
                 currentDisplayMode = CapsuleDisplayMode.MINIMIZED
+                autoCollapseTimerJob?.cancel()
                 recomputeAndPublishLocked()
             }
             GestureAction.CYCLE_NEXT_ACTIVITY -> {
@@ -413,12 +432,14 @@ class CapsuleStateManager(
                 if (pinnedActivityId == current.id) pinnedActivityId = null
                 if (activitiesById.isEmpty() && !currentPreferences.behavior.alwaysVisibleWhenIdle) {
                     currentDisplayMode = CapsuleDisplayMode.HIDDEN
+                    autoCollapseTimerJob?.cancel()
                 }
                 recomputeAndPublishLocked()
                 scheduleNextExpirationLocked()
             }
             GestureAction.OPEN_QUICK_ACTIONS -> {
                 currentDisplayMode = CapsuleDisplayMode.EXPANDED
+                autoCollapseTimerJob?.cancel()
                 recomputeAndPublishLocked()
             }
             else -> Unit
@@ -433,6 +454,28 @@ class CapsuleStateManager(
             return false
         }
         return true
+    }
+
+    private fun hasPersistentActivityLocked(): Boolean {
+        return activitiesById.values.any { entry ->
+            val act = entry.activity
+            act.isPersistent || (act is CapsuleActivity.MediaActivity && act.isPlaying)
+        }
+    }
+
+    private fun scheduleAutoCollapseTimerLocked(delayMs: Long, targetModeOnCollapse: CapsuleDisplayMode) {
+        autoCollapseTimerJob?.cancel()
+        autoCollapseTimerJob = scope.launch(dispatchers.default) {
+            delay(delayMs)
+            synchronized(lock) {
+                if (currentDisplayMode == CapsuleDisplayMode.TEMPORARY_NOTIFICATION ||
+                    currentDisplayMode == CapsuleDisplayMode.COMPACT
+                ) {
+                    currentDisplayMode = targetModeOnCollapse
+                    recomputeAndPublishLocked()
+                }
+            }
+        }
     }
 
     private fun upsertActivityLocked(
@@ -469,17 +512,25 @@ class CapsuleStateManager(
             pinnedActivityId = activity.id
         }
 
-        if (currentPreferences.capsuleEnabled) {
-            if (currentDisplayMode == CapsuleDisplayMode.HIDDEN ||
-                currentDisplayMode == CapsuleDisplayMode.MINIMIZED
-            ) {
-                currentDisplayMode = if (preferTemporaryBanner && !isUserExpanding) {
-                    CapsuleDisplayMode.TEMPORARY_NOTIFICATION
-                } else {
-                    CapsuleDisplayMode.COMPACT
-                }
-            } else if (preferTemporaryBanner && !isUserExpanding && hasHigherPriority) {
+        if (currentPreferences.capsuleEnabled && !isUserExpanding) {
+            if (preferTemporaryBanner) {
                 currentDisplayMode = CapsuleDisplayMode.TEMPORARY_NOTIFICATION
+                val targetCollapseMode = if (hasPersistentActivityLocked()) {
+                    CapsuleDisplayMode.MINIMIZED
+                } else if (currentPreferences.behavior.alwaysVisibleWhenIdle) {
+                    CapsuleDisplayMode.COMPACT
+                } else {
+                    CapsuleDisplayMode.HIDDEN
+                }
+                val durationMs = currentPreferences.behavior.notificationDisplayDurationMs.coerceAtLeast(3_000L)
+                scheduleAutoCollapseTimerLocked(durationMs, targetCollapseMode)
+            } else if (shouldPromote) {
+                if (activity is CapsuleActivity.MediaActivity) {
+                    currentDisplayMode = CapsuleDisplayMode.COMPACT
+                    scheduleAutoCollapseTimerLocked(5_000L, CapsuleDisplayMode.MINIMIZED)
+                } else {
+                    currentDisplayMode = CapsuleDisplayMode.COMPACT
+                }
             }
         }
 
@@ -582,10 +633,11 @@ class CapsuleStateManager(
                     } else {
                         CapsuleDisplayMode.HIDDEN
                     }
+                    autoCollapseTimerJob?.cancel()
                 } else if (currentDisplayMode == CapsuleDisplayMode.TEMPORARY_NOTIFICATION) {
                     val nextTop = orderedActivitiesLocked().firstOrNull()
                     currentDisplayMode = if (nextTop != null) {
-                        CapsuleDisplayMode.COMPACT
+                        CapsuleDisplayMode.MINIMIZED
                     } else {
                         CapsuleDisplayMode.HIDDEN
                     }

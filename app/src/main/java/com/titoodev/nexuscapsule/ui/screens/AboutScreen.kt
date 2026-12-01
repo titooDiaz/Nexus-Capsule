@@ -1,8 +1,12 @@
 package com.titoodev.nexuscapsule.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -18,8 +22,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.titoodev.nexuscapsule.BuildConfig
+import com.titoodev.nexuscapsule.R
 import com.titoodev.nexuscapsule.ui.components.NexusSectionCard
 import com.titoodev.nexuscapsule.ui.state.MainUiState
 import kotlin.math.roundToInt
@@ -54,6 +60,19 @@ fun AboutScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_nexus_logo),
+                        contentDescription = "Nexus Capsule Logo",
+                        modifier = Modifier.size(80.dp)
+                    )
+                }
+            }
+
             item {
                 NexusSectionCard(
                     title = "Nexus Capsule",

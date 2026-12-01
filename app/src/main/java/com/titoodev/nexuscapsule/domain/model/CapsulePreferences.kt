@@ -29,20 +29,20 @@ data class AppearancePreferences(
     val style: CapsuleStyle = CapsuleStyle.CLASSIC,
     val widthDp: Float = 152f,
     val heightDp: Float = 36f,
-    val expandedWidthDp: Float = 348f,
-    val expandedHeightDp: Float = 188f,
+    val expandedWidthDp: Float = 290f,
+    val expandedHeightDp: Float = 100f,
     val cornerRadiusDp: Float = 24f,
     val horizontalOffsetDp: Float = 0f,
     val verticalOffsetDp: Float = 0f,
-    val cameraMarginDp: Float = 8f,
+    val cameraMarginDp: Float = 6f,
     val alpha: Float = 0.96f,
-    val showBorder: Boolean = true,
-    val borderWidthDp: Float = 1f,
-    val borderAlpha: Float = 0.22f,
-    val showShadow: Boolean = true,
-    val shadowElevationDp: Float = 12f,
+    val showBorder: Boolean = false,
+    val borderWidthDp: Float = 0f,
+    val borderAlpha: Float = 0.0f,
+    val showShadow: Boolean = false,
+    val shadowElevationDp: Float = 0f,
     val iconSizeDp: Float = 20f,
-    val textSizeSp: Float = 13f
+    val textSizeSp: Float = 12f
 )
 
 @Serializable
@@ -83,6 +83,7 @@ data class NotificationFilterPreferences(
     val blockedPackages: Set<String> = emptySet(),
     val hideSensitiveContent: Boolean = false,
     val iconsOnlyMode: Boolean = false,
+    val filterDuplicateMediaNotifications: Boolean = true,
     val suppressDuringDnd: Boolean = true,
     val autoExpandImportantMessages: Boolean = false
 )

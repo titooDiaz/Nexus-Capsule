@@ -150,6 +150,14 @@ fun SettingsScreen(
                     }
                 )
                 NexusSwitchRow(
+                    title = "Filtrar notificaciones multimedia duplicadas",
+                    subtitle = "Evita duplicar alertas cuando la reproducción ya está activa en MediaSession",
+                    checked = notifications.filterDuplicateMediaNotifications,
+                    onCheckedChange = { checked ->
+                        onUpdateNotificationFilters { it.copy(filterDuplicateMediaNotifications = checked) }
+                    }
+                )
+                NexusSwitchRow(
                     title = "Silenciar en No molestar",
                     subtitle = "Respeta el estado DND de Android",
                     checked = notifications.suppressDuringDnd,

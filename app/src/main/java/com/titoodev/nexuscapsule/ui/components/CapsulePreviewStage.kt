@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,7 +63,6 @@ import com.titoodev.nexuscapsule.core.device.DeviceProfile
 import com.titoodev.nexuscapsule.core.overlay.OverlayGeometryCalculator
 import com.titoodev.nexuscapsule.domain.model.CapsuleDisplayMode
 import com.titoodev.nexuscapsule.domain.model.CapsulePreferences
-import com.titoodev.nexuscapsule.domain.model.CapsuleStyle
 import com.titoodev.nexuscapsule.ui.state.PreviewScenario
 
 /**
@@ -89,31 +89,20 @@ fun CapsulePreviewStage(
     )
 
     val appearance = preferences.appearance
-    val baseTargetWidth = when (displayMode) {
-        CapsuleDisplayMode.HIDDEN -> 0.dp
-        CapsuleDisplayMode.MINIMIZED -> 58.dp
-        CapsuleDisplayMode.COMPACT -> when (appearance.style) {
-            CapsuleStyle.CIRCULAR -> appearance.heightDp.dp
-            CapsuleStyle.MINIMALIST -> (appearance.widthDp * 0.85f).dp
-            CapsuleStyle.EXTENDED -> (appearance.widthDp * 1.25f).dp
-            CapsuleStyle.INTERACTIVE_BAR -> (appearance.widthDp * 1.4f).dp
-            CapsuleStyle.CLASSIC -> appearance.widthDp.dp
-        }
-        CapsuleDisplayMode.TEMPORARY_NOTIFICATION -> (appearance.widthDp * 1.55f).coerceAtMost(310f).dp
-        CapsuleDisplayMode.EXPANDED -> appearance.expandedWidthDp.coerceAtMost(348f).dp
-    }
+    val defaultProfile = deviceProfile ?: DeviceProfile.genericFallback()
 
-    val baseTargetHeight = when (displayMode) {
-        CapsuleDisplayMode.HIDDEN -> 0.dp
-        CapsuleDisplayMode.MINIMIZED -> 28.dp
-        CapsuleDisplayMode.COMPACT -> appearance.heightDp.dp
-        CapsuleDisplayMode.TEMPORARY_NOTIFICATION -> (appearance.heightDp + 16f).coerceAtLeast(48f).dp
-        CapsuleDisplayMode.EXPANDED -> appearance.expandedHeightDp.coerceAtMost(210f).dp
-    }
+    val (calculatedW, calculatedH) = OverlayGeometryCalculator.calculateTargetDimensions(
+        appearance = appearance,
+        targetMode = displayMode,
+        activeActivity = null,
+        profile = defaultProfile
+    )
+
+    val baseTargetWidth = calculatedW.dp
+    val baseTargetHeight = calculatedH.dp
 
     val targetCorner = when {
-        appearance.style == CapsuleStyle.CIRCULAR && displayMode == CapsuleDisplayMode.COMPACT -> 50.dp
-        displayMode == CapsuleDisplayMode.EXPANDED -> (appearance.cornerRadiusDp + 6f).dp
+        displayMode == CapsuleDisplayMode.EXPANDED -> (appearance.cornerRadiusDp + 2f).dp
         else -> appearance.cornerRadiusDp.dp
     }
 
@@ -148,7 +137,7 @@ fun CapsulePreviewStage(
     }
     val capsuleAccent by animateColorAsState(capsuleAccentTarget, tween(animConfig.durationMs), label = "accent")
 
-    val stageHeight = if (displayMode == CapsuleDisplayMode.EXPANDED) 264.dp else 132.dp
+    val stageHeight = if (displayMode == CapsuleDisplayMode.EXPANDED) 160.dp else 110.dp
     val animatedStageHeight by animateDpAsState(stageHeight, springDpSpec, label = "stageHeight")
 
     val cutoutSizeDp = (deviceProfile?.cutoutGeometry?.heightDp ?: 24f).coerceIn(18f, 30f).dp
@@ -157,7 +146,7 @@ fun CapsulePreviewStage(
     val wings = OverlayGeometryCalculator.calculateCompactWings(
         capsuleWidthDp = animatedWidth.value,
         cutoutWidthDp = cutoutSizeDp.value,
-        cameraMarginDp = appearance.cameraMarginDp.coerceAtLeast(6f)
+        cameraMarginDp = appearance.cameraMarginDp.coerceAtLeast(4f)
     )
 
     Surface(
@@ -226,7 +215,7 @@ fun CapsulePreviewStage(
                         .clip(shape)
                         .background(capsuleBg)
                         .clickable { onToggleExpand() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
@@ -249,7 +238,7 @@ fun CapsulePreviewStage(
                                             imageVector = scenarioIcon(currentScenario),
                                             contentDescription = null,
                                             tint = capsuleAccent,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     },
                                     rightContent = {
@@ -272,7 +261,7 @@ fun CapsulePreviewStage(
                                             imageVector = scenarioIcon(currentScenario),
                                             contentDescription = null,
                                             tint = capsuleAccent,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     },
                                     rightContent = {
@@ -285,14 +274,14 @@ fun CapsulePreviewStage(
                                                         imageVector = Icons.Rounded.Pause,
                                                         contentDescription = null,
                                                         tint = capsuleAccent,
-                                                        modifier = Modifier.size(18.dp)
+                                                        modifier = Modifier.size(16.dp)
                                                     )
                                                 }
                                             }
                                             PreviewScenario.NOTIFICATION -> {
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(8.dp)
+                                                        .size(6.dp)
                                                         .clip(CircleShape)
                                                         .background(capsuleAccent)
                                                 )
@@ -301,7 +290,7 @@ fun CapsulePreviewStage(
                                                 Text(
                                                     text = "68%",
                                                     color = capsuleFg,
-                                                    fontSize = 11.sp,
+                                                    fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             }
@@ -309,7 +298,7 @@ fun CapsulePreviewStage(
                                                 Text(
                                                     text = "92%",
                                                     color = capsuleFg.copy(alpha = 0.85f),
-                                                    fontSize = 11.sp,
+                                                    fontSize = 10.sp,
                                                     fontWeight = FontWeight.Medium
                                                 )
                                             }
@@ -327,13 +316,13 @@ fun CapsulePreviewStage(
                                             imageVector = scenarioIcon(currentScenario),
                                             contentDescription = null,
                                             tint = capsuleAccent,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     },
                                     rightContent = {
                                         Box(
                                             modifier = Modifier
-                                                .size(8.dp)
+                                                .size(6.dp)
                                                 .clip(CircleShape)
                                                 .background(capsuleAccent)
                                         )
@@ -344,8 +333,7 @@ fun CapsulePreviewStage(
                                 ExpandedCapsuleContent(
                                     scenario = currentScenario,
                                     fgColor = capsuleFg,
-                                    accentColor = capsuleAccent,
-                                    iconSize = appearance.iconSizeDp.dp
+                                    accentColor = capsuleAccent
                                 )
                             }
                         }
@@ -419,33 +407,33 @@ private fun scenarioIcon(scenario: PreviewScenario): androidx.compose.ui.graphic
 private fun ExpandedCapsuleContent(
     scenario: PreviewScenario,
     fgColor: Color,
-    accentColor: Color,
-    iconSize: Dp
+    accentColor: Color
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .wrapContentHeight()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         when (scenario) {
             PreviewScenario.MEDIA, PreviewScenario.IDLE -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
                         color = accentColor.copy(alpha = 0.22f),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.size(44.dp)
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.size(26.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.MusicNote,
                                 contentDescription = null,
                                 tint = accentColor,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -453,14 +441,15 @@ private fun ExpandedCapsuleContent(
                         Text(
                             text = "Midnight City",
                             color = fgColor,
-                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "M83 • Spotify",
                             color = fgColor.copy(alpha = 0.72f),
-                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 9.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -471,7 +460,7 @@ private fun ExpandedCapsuleContent(
                     progress = { 0.48f },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
+                        .height(3.dp)
                         .clip(CircleShape),
                     color = accentColor,
                     trackColor = fgColor.copy(alpha = 0.16f)
@@ -481,35 +470,36 @@ private fun ExpandedCapsuleContent(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.SkipPrevious, null, tint = fgColor, modifier = Modifier.size(iconSize + 4.dp))
+                    Icon(Icons.Rounded.SkipPrevious, null, tint = fgColor, modifier = Modifier.size(16.dp))
                     Surface(
                         color = accentColor,
                         shape = CircleShape,
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(26.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Pause, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Pause, null, tint = Color.Black, modifier = Modifier.size(16.dp))
                         }
                     }
-                    Icon(Icons.Rounded.SkipNext, null, tint = fgColor, modifier = Modifier.size(iconSize + 4.dp))
+                    Icon(Icons.Rounded.SkipNext, null, tint = fgColor, modifier = Modifier.size(16.dp))
                 }
             }
             PreviewScenario.DOWNLOAD -> {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.Download, null, tint = accentColor, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Rounded.Download, null, tint = accentColor, modifier = Modifier.size(20.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Descarga de ejemplo (68%)",
                             color = fgColor,
-                            style = MaterialTheme.typography.titleMedium
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = "34.2 MB / 50.0 MB • 4.2 MB/s",
                             color = fgColor.copy(alpha = 0.72f),
-                            style = MaterialTheme.typography.bodyMedium
+                            fontSize = 9.sp
                         )
                     }
                 }
@@ -517,7 +507,7 @@ private fun ExpandedCapsuleContent(
                     progress = { 0.68f },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(6.dp)
+                        .height(3.dp)
                         .clip(CircleShape),
                     color = accentColor,
                     trackColor = fgColor.copy(alpha = 0.18f)
@@ -526,20 +516,21 @@ private fun ExpandedCapsuleContent(
             PreviewScenario.NOTIFICATION -> {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.NotificationsActive, null, tint = accentColor, modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.NotificationsActive, null, tint = accentColor, modifier = Modifier.size(20.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Notificación expandida",
+                            text = "Notificación adaptativa",
                             color = fgColor,
-                            style = MaterialTheme.typography.titleMedium
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Detalles y acciones rápidas disponibles al expandir la cápsula.",
+                            text = "Contenido adaptado proporcionalmente.",
                             color = fgColor.copy(alpha = 0.78f),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2
+                            fontSize = 9.sp,
+                            maxLines = 1
                         )
                     }
                 }
@@ -567,18 +558,18 @@ private fun QuickActionPill(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Surface(
             color = accentColor.copy(alpha = 0.2f),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.size(48.dp)
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.size(28.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = accentColor, modifier = Modifier.size(22.dp))
+                Icon(icon, null, tint = accentColor, modifier = Modifier.size(14.dp))
             }
         }
-        Text(text = label, color = fgColor, style = MaterialTheme.typography.labelMedium)
+        Text(text = label, color = fgColor, fontSize = 9.sp)
     }
 }
 
@@ -604,15 +595,15 @@ private fun AnimatedAudioBars(color: Color) {
         label = "b3"
     )
     Row(
-        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.height(16.dp)
+        modifier = Modifier.height(12.dp)
     ) {
         listOf(bar1, bar2, bar3).forEach { fraction ->
             Box(
                 modifier = Modifier
-                    .width(3.dp)
-                    .height((14f * fraction).dp)
+                    .width(2.dp)
+                    .height((11f * fraction).dp)
                     .clip(CircleShape)
                     .background(color)
             )

@@ -31,7 +31,7 @@ enum class PixelDeviceModel(
         fallbackCutoutHeightDp = 24f,
         fallbackCutoutTopMarginDp = 10f,
         recommendedHorizontalPaddingDp = 12f,
-        recommendedVerticalPaddingDp = 4f
+        recommendedVerticalPaddingDp = 3.5f
     ),
     PIXEL_9_PRO_XL(
         displayName = "Google Pixel 9 Pro XL",
@@ -44,7 +44,7 @@ enum class PixelDeviceModel(
         fallbackCutoutHeightDp = 26f,
         fallbackCutoutTopMarginDp = 12f,
         recommendedHorizontalPaddingDp = 14f,
-        recommendedVerticalPaddingDp = 5f
+        recommendedVerticalPaddingDp = 3.5f
     ),
     PIXEL_10_PRO(
         displayName = "Google Pixel 10 Pro",
@@ -57,7 +57,7 @@ enum class PixelDeviceModel(
         fallbackCutoutHeightDp = 25f,
         fallbackCutoutTopMarginDp = 11f,
         recommendedHorizontalPaddingDp = 13f,
-        recommendedVerticalPaddingDp = 5f
+        recommendedVerticalPaddingDp = 3.5f
     ),
     OTHER_PIXEL(
         displayName = "Google Pixel",
@@ -70,7 +70,7 @@ enum class PixelDeviceModel(
         fallbackCutoutHeightDp = 24f,
         fallbackCutoutTopMarginDp = 10f,
         recommendedHorizontalPaddingDp = 12f,
-        recommendedVerticalPaddingDp = 4f
+        recommendedVerticalPaddingDp = 3.5f
     ),
     GENERIC_ANDROID(
         displayName = "Generic Android Device",
@@ -83,7 +83,7 @@ enum class PixelDeviceModel(
         fallbackCutoutHeightDp = 24f,
         fallbackCutoutTopMarginDp = 10f,
         recommendedHorizontalPaddingDp = 12f,
-        recommendedVerticalPaddingDp = 4f
+        recommendedVerticalPaddingDp = 3.5f
     );
 
     companion object {

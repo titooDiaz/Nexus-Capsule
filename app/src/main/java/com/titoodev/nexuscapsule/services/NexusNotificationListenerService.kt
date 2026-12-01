@@ -31,8 +31,24 @@ class NexusNotificationListenerService : NotificationListenerService() {
         // Skip internal Nexus Capsule notifications
         if (pkg == packageName) return
 
+        val app = application as? NexusCapsuleApp ?: return
         val notification = sbn.notification ?: return
         val extras: Bundle = notification.extras ?: Bundle.EMPTY
+        val category = notification.category
+
+        // Check if this is a redundant media playback notification when MediaSession is active
+        val isMediaNotification = category == Notification.CATEGORY_TRANSPORT ||
+            extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+
+        if (isMediaNotification) {
+            val activeMediaPkg = app.appContainer.capsuleStateManager.uiState.value.activeActivity
+                ?.takeIf { it is CapsuleActivity.MediaActivity }
+                ?.packageName
+            if (activeMediaPkg == pkg) {
+                // Redundant media notification already managed by active MediaSession! Skip to prevent duplicate overlay.
+                return
+            }
+        }
 
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
@@ -48,7 +64,6 @@ class NexusNotificationListenerService : NotificationListenerService() {
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
         val appName = resolveAppLabel(pkg)
 
-        val category = notification.category
         val isUrgent = notification.priority >= Notification.PRIORITY_HIGH ||
             category == Notification.CATEGORY_CALL ||
             category == Notification.CATEGORY_ALARM ||
@@ -78,7 +93,6 @@ class NexusNotificationListenerService : NotificationListenerService() {
             actionCount = notification.actions?.size ?: 0
         )
 
-        val app = application as? NexusCapsuleApp ?: return
         app.appContainer.capsuleEventBus.tryEmit(CapsuleEvent.NotificationReceived(activity))
     }
 

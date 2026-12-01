@@ -97,4 +97,25 @@ data class DeviceProfile(
             val verticalPaddingPx = (pixelModel.recommendedVerticalPaddingDp * density).toInt()
             return (cutoutTop - verticalPaddingPx).coerceAtLeast(0)
         }
+
+    companion object {
+        fun genericFallback(): DeviceProfile = AndroidDeviceProfileDetector.buildProfile(
+            manufacturer = "Google",
+            modelName = "Pixel",
+            deviceCodeName = "generic",
+            apiLevel = 35,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400,
+            density = 2.75f,
+            densityDpi = 440,
+            statusBarHeightPx = 110,
+            safeTopInsetPx = 110,
+            cutoutLeftPx = 474,
+            cutoutTopPx = 30,
+            cutoutRightPx = 606,
+            cutoutBottomPx = 96,
+            orientation = DisplayOrientation.PORTRAIT,
+            isFullscreen = false
+        )
+    }
 }

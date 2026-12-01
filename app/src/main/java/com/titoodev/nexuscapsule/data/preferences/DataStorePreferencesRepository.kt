@@ -1,6 +1,5 @@
 package com.titoodev.nexuscapsule.data.preferences
 
-import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -24,57 +23,89 @@ import com.titoodev.nexuscapsule.domain.model.defaultGestureMappings
 import com.titoodev.nexuscapsule.domain.model.defaultShortcuts
 import com.titoodev.nexuscapsule.domain.model.defaultWidgets
 import com.titoodev.nexuscapsule.domain.repository.PreferencesRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.IOException
 
-val Context.nexusCapsuleDataStore: DataStore<Preferences> by preferencesDataStore(
+val android.content.Context.nexusCapsuleDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "nexus_capsule_preferences"
 )
 
 class DataStorePreferencesRepository(
     private val dataStore: DataStore<Preferences>,
-    private val json: Json = DefaultJson
+    private val json: Json = DefaultJson,
+    private val repoScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) : PreferencesRepository {
 
-    override val preferences: Flow<CapsulePreferences> = dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
+    private val inMemoryState = MutableStateFlow(CapsulePreferences())
+    @Volatile
+    private var isInitialized = false
+
+    init {
+        repoScope.launch {
+            dataStore.data
+                .catch { exception ->
+                    if (exception is IOException) {
+                        emit(emptyPreferences())
+                    } else {
+                        throw exception
+                    }
+                }
+                .map { prefs -> mapFromPreferences(prefs) }
+                .collectLatest { diskPrefs ->
+                    if (!isInitialized) {
+                        inMemoryState.value = diskPrefs
+                        isInitialized = true
+                    }
+                }
         }
-        .map { prefs -> mapFromPreferences(prefs) }
+    }
+
+    override val preferences: Flow<CapsulePreferences> = inMemoryState.asStateFlow()
 
     override suspend fun updatePreferences(transform: (CapsulePreferences) -> CapsulePreferences) {
-        dataStore.edit { mutablePrefs ->
-            val current = mapFromPreferences(mutablePrefs)
-            val updated = transform(current)
-            writeToPreferences(mutablePrefs, updated)
+        isInitialized = true
+        val current = inMemoryState.value
+        val updated = transform(current)
+        inMemoryState.value = updated
+
+        repoScope.launch {
+            runCatching {
+                dataStore.edit { mutablePrefs ->
+                    writeToPreferences(mutablePrefs, updated)
+                }
+            }
         }
     }
 
     override suspend fun setCapsuleEnabled(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
-            prefs[Keys.CAPSULE_ENABLED] = enabled
-        }
+        updatePreferences { it.copy(capsuleEnabled = enabled) }
     }
 
     override suspend fun setOnboardingCompleted(completed: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
-            prefs[Keys.ONBOARDING_COMPLETED] = completed
-        }
+        updatePreferences { it.copy(onboardingCompleted = completed) }
     }
 
     override suspend fun resetToDefaults() {
-        dataStore.edit { prefs ->
-            prefs.clear()
-            writeToPreferences(prefs, CapsulePreferences())
+        isInitialized = true
+        val defaults = CapsulePreferences()
+        inMemoryState.value = defaults
+        repoScope.launch {
+            runCatching {
+                dataStore.edit { prefs ->
+                    prefs.clear()
+                    writeToPreferences(prefs, defaults)
+                }
+            }
         }
     }
 

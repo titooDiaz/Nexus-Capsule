@@ -191,10 +191,10 @@ class CapsuleStateManagerTest {
         advanceTimeBy(3_100L)
         runCurrent()
 
-        // Notification expired, persistent media remains active
+        // Notification expired, persistent media remains active in MINIMIZED mode
         assertEquals("media:ytm", manager.uiState.value.activeActivity?.id)
         assertEquals(1, manager.uiState.value.totalActivities)
-        assertEquals(CapsuleDisplayMode.COMPACT, manager.uiState.value.displayMode)
+        assertEquals(CapsuleDisplayMode.MINIMIZED, manager.uiState.value.displayMode)
 
         bus.emit(CapsuleEvent.MediaStopped("com.google.android.apps.youtube.music"))
         runCurrent()

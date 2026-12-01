@@ -36,11 +36,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +48,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -76,7 +76,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -95,7 +94,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -202,6 +200,7 @@ class CapsuleOverlayService : LifecycleService(), SavedStateRegistryOwner {
         appContainer = (application as NexusCapsuleApp).appContainer
         appContainer.capsuleStateManager.start()
         appContainer.mediaSessionMonitor.start()
+        appContainer.systemControlManager.start()
 
         windowManager = getSystemService(WindowManager::class.java)
         displayManager = getSystemService(DisplayManager::class.java)
@@ -326,13 +325,14 @@ class CapsuleOverlayService : LifecycleService(), SavedStateRegistryOwner {
                     isInteractive = isInteractive,
                     isLocked = isLocked
                 )
-                Triple(prefs, profile, resolvedMode)
-            }.collect { (prefs, profile, effectiveMode) ->
+                Tuple4(prefs, profile, engineState.activeActivity, resolvedMode)
+            }.collect { (prefs, profile, activeActivity, effectiveMode) ->
                 if (profile != null && isWindowAttached) {
                     syncWindowBoundsForMode(
                         profile = profile,
                         prefs = prefs,
-                        targetMode = effectiveMode
+                        targetMode = effectiveMode,
+                        activeActivity = activeActivity
                     )
                 }
                 if (effectiveMode == CapsuleDisplayMode.EXPANDED) {
@@ -382,7 +382,8 @@ class CapsuleOverlayService : LifecycleService(), SavedStateRegistryOwner {
         val initialBounds = OverlayGeometryCalculator.calculateWindowBounds(
             profile = profile,
             appearance = prefs.appearance,
-            targetMode = initialMode
+            targetMode = initialMode,
+            activeActivity = engineState.activeActivity
         )
 
         val params = createLayoutParams(initialBounds)
@@ -550,14 +551,16 @@ class CapsuleOverlayService : LifecycleService(), SavedStateRegistryOwner {
     private fun syncWindowBoundsForMode(
         profile: DeviceProfile,
         prefs: CapsulePreferences,
-        targetMode: CapsuleDisplayMode
+        targetMode: CapsuleDisplayMode,
+        activeActivity: CapsuleActivity? = null
     ) {
         val view = overlayView ?: return
         val params = windowLayoutParams ?: return
         val targetBounds = OverlayGeometryCalculator.calculateWindowBounds(
             profile = profile,
             appearance = prefs.appearance,
-            targetMode = targetMode
+            targetMode = targetMode,
+            activeActivity = activeActivity
         )
 
         windowShrinkJob?.cancel()
@@ -702,6 +705,13 @@ class CapsuleOverlayService : LifecycleService(), SavedStateRegistryOwner {
     }
 }
 
+private data class Tuple4<A, B, C, D>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D
+)
+
 data class BatterySnapshot(
     val percent: Int,
     val isCharging: Boolean
@@ -741,9 +751,11 @@ private fun FloatingCapsuleOverlayContent(
         stiffness = animConfig.stiffness
     )
 
-    val bounds = remember(deviceProfile, appearance, displayMode) {
+    val activeActivity = engineState.activeActivity
+
+    val bounds = remember(deviceProfile, appearance, displayMode, activeActivity) {
         deviceProfile?.let {
-            OverlayGeometryCalculator.calculateWindowBounds(it, appearance, displayMode)
+            OverlayGeometryCalculator.calculateWindowBounds(it, appearance, displayMode, activeActivity)
         }
     }
 
@@ -756,7 +768,7 @@ private fun FloatingCapsuleOverlayContent(
     val animatedCorner by animateDpAsState(targetCorner, springDp, label = "overlayCorner")
     val animatedAlpha by animateFloatAsState(appearance.alpha, springFloat, label = "overlayAlpha")
 
-    // The floating capsule container MUST ALWAYS be Pure Black (#000000) for camera integration
+    // Pure Black container identity (#000000) for seamless camera integration
     val bgTarget = Color(0xFF000000)
     val fgTarget = Color(0xFFFFFFFF)
     val accentTarget = if (preferences.colors.customAccentArgb != 0xFFFFFFFFL) {
@@ -770,13 +782,12 @@ private fun FloatingCapsuleOverlayContent(
     val accentColor by animateColorAsState(accentTarget, tween(animConfig.durationMs), label = "overlayAccent")
 
     val shape = RoundedCornerShape(animatedCorner)
-    val timeText = remember(displayMode, battery.percent, engineState.activeActivity?.id) {
+    val timeText = remember(displayMode, battery.percent, activeActivity?.id) {
         LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
     }
-    val activeActivity = engineState.activeActivity
 
     val cutoutWidthDp = deviceProfile?.cutoutGeometry?.widthDp ?: 26f
-    val cameraMarginDp = appearance.cameraMarginDp.coerceAtLeast(6f)
+    val cameraMarginDp = appearance.cameraMarginDp.coerceAtLeast(3f)
     val wings = remember(targetWidth, cutoutWidthDp, cameraMarginDp) {
         OverlayGeometryCalculator.calculateCompactWings(
             capsuleWidthDp = targetWidth.value,
@@ -785,9 +796,12 @@ private fun FloatingCapsuleOverlayContent(
         )
     }
 
+    // Top-level container clickable across the entire overlay window bounds so taps anywhere (top, middle, bottom) expand the capsule
     Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable { onToggleExpand() },
+        contentAlignment = Alignment.TopCenter
     ) {
         Box(
             modifier = Modifier
@@ -796,36 +810,7 @@ private fun FloatingCapsuleOverlayContent(
                 .alpha(animatedAlpha)
                 .clip(shape)
                 .background(bgColor)
-                .pointerInput(displayMode) {
-                    detectTapGestures(
-                        onTap = { onToggleExpand() },
-                        onDoubleTap = { onGesture(GestureType.DOUBLE_TAP) },
-                        onLongPress = { onGesture(GestureType.LONG_PRESS) }
-                    )
-                }
-                .pointerInput(displayMode) {
-                    var totalX = 0f
-                    var totalY = 0f
-                    detectDragGestures(
-                        onDragStart = { totalX = 0f; totalY = 0f },
-                        onDragEnd = {
-                            val threshold = 28f * preferences.behavior.gestureSensitivity
-                            if (kotlin.math.abs(totalX) > kotlin.math.abs(totalY)) {
-                                if (totalX > threshold) onGesture(GestureType.SWIPE_RIGHT)
-                                else if (totalX < -threshold) onGesture(GestureType.SWIPE_LEFT)
-                            } else {
-                                if (totalY > threshold) onGesture(GestureType.SWIPE_DOWN)
-                                else if (totalY < -threshold) onGesture(GestureType.SWIPE_UP)
-                            }
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            totalX += dragAmount.x
-                            totalY += dragAmount.y
-                        }
-                    )
-                }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 2.dp),
             contentAlignment = Alignment.Center
         ) {
             AnimatedContent(
@@ -848,22 +833,22 @@ private fun FloatingCapsuleOverlayContent(
                                     MediaArtworkThumb(
                                         activity = activity,
                                         accentColor = accentColor,
-                                        size = 20.dp,
-                                        cornerRadius = 5.dp
+                                        size = 18.dp,
+                                        cornerRadius = 4.dp
                                     )
                                 } else {
                                     Icon(
                                         imageVector = activityIcon(activity),
                                         contentDescription = null,
                                         tint = accentColor,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             },
                             rightContent = {
                                 Box(
                                     modifier = Modifier
-                                        .size(6.dp)
+                                        .size(5.dp)
                                         .clip(CircleShape)
                                         .background(accentColor)
                                 )
@@ -873,7 +858,6 @@ private fun FloatingCapsuleOverlayContent(
                     CapsuleDisplayMode.COMPACT,
                     CapsuleDisplayMode.TEMPORARY_NOTIFICATION -> {
                         if (activity is CapsuleActivity.MediaActivity) {
-                            // Section 3 strict compliance: Artwork on Left wing, Play/Pause icon on Right wing, Center is pure black camera clearance
                             CompactCutoutClearanceRow(
                                 leftWingWidthDp = wings.leftWingWidthDp,
                                 clearanceWidthDp = wings.clearanceWidthDp,
@@ -882,8 +866,8 @@ private fun FloatingCapsuleOverlayContent(
                                     MediaArtworkThumb(
                                         activity = activity,
                                         accentColor = accentColor,
-                                        size = (appearance.iconSizeDp * 1.1f).coerceIn(20f, 26f).dp,
-                                        cornerRadius = 6.dp
+                                        size = (appearance.iconSizeDp).dp,
+                                        cornerRadius = 5.dp
                                     )
                                 },
                                 rightContent = {
@@ -894,7 +878,7 @@ private fun FloatingCapsuleOverlayContent(
                                             imageVector = if (activity.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                             contentDescription = null,
                                             tint = accentColor,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size((appearance.iconSizeDp - 2f).dp)
                                         )
                                     }
                                 }
@@ -909,7 +893,7 @@ private fun FloatingCapsuleOverlayContent(
                                         imageVector = activityIcon(activity),
                                         contentDescription = null,
                                         tint = accentColor,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size((appearance.iconSizeDp - 2f).dp)
                                     )
                                 },
                                 rightContent = {
@@ -931,7 +915,7 @@ private fun FloatingCapsuleOverlayContent(
                                     Text(
                                         text = timeText,
                                         color = fgColor,
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1
                                     )
@@ -949,12 +933,12 @@ private fun FloatingCapsuleOverlayContent(
                                             },
                                             contentDescription = null,
                                             tint = accentColor,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(12.dp)
                                         )
                                         Text(
                                             text = "${battery.percent}%",
                                             color = fgColor.copy(alpha = 0.85f),
-                                            fontSize = 11.sp,
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1
                                         )
@@ -1051,7 +1035,7 @@ private fun CompactActivityRightTrailing(
         Text(
             text = badgeText,
             color = accentColor,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1
         )
@@ -1061,7 +1045,7 @@ private fun CompactActivityRightTrailing(
                 Text(
                     text = "${activity.durationSeconds}s",
                     color = accentColor,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -1069,7 +1053,7 @@ private fun CompactActivityRightTrailing(
                 Text(
                     text = "${activity.progressPercent}%",
                     color = accentColor,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -1078,14 +1062,14 @@ private fun CompactActivityRightTrailing(
                 Text(
                     text = "${sec}s",
                     color = accentColor,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
             is CapsuleActivity.NotificationActivity -> {
                 Box(
                     modifier = Modifier
-                        .size(8.dp)
+                        .size(6.dp)
                         .clip(CircleShape)
                         .background(accentColor)
                 )
@@ -1094,7 +1078,7 @@ private fun CompactActivityRightTrailing(
                 Text(
                     text = "${activity.percent}%",
                     color = accentColor,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -1102,7 +1086,7 @@ private fun CompactActivityRightTrailing(
                 Text(
                     text = "${activity.levelPercent}%",
                     color = accentColor,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -1170,9 +1154,10 @@ private fun ExpandedMediaCard(
 
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .padding(top = 14.dp, bottom = 4.dp, start = 4.dp, end = 4.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .fillMaxWidth()
+            .wrapContentHeight()
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         // Top Row: Artwork + Song/Artist Info + Minimize & Close controls
         Row(
@@ -1185,27 +1170,27 @@ private fun ExpandedMediaCard(
                     .weight(1f)
                     .clickable { onOpenSourceApp() },
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 MediaArtworkThumb(
                     activity = activity,
                     accentColor = accentColor,
-                    size = 42.dp,
-                    cornerRadius = 10.dp
+                    size = 28.dp,
+                    cornerRadius = 6.dp
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = activity.title,
                         color = fgColor,
-                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${activity.artist} • ${activity.appName}",
-                        color = fgColor.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.bodyMedium,
+                        color = fgColor.copy(alpha = 0.7f),
+                        fontSize = 9.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1214,32 +1199,32 @@ private fun ExpandedMediaCard(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 if (animateWaves) {
                     OverlayAudioWaveIndicator(color = accentColor)
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
                 }
                 IconButton(
                     onClick = onMinimize,
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CloseFullscreen,
                         contentDescription = "Minimizar",
                         tint = fgColor.copy(alpha = 0.8f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
                 IconButton(
                     onClick = { onDismissCurrent(activity.id) },
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Descartar",
                         tint = fgColor.copy(alpha = 0.8f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
@@ -1272,7 +1257,7 @@ private fun ExpandedMediaCard(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(20.dp)
+                        .height(10.dp)
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1285,13 +1270,13 @@ private fun ExpandedMediaCard(
                     }
                     Text(
                         text = AndroidMediaSessionMonitor.formatDurationMs(displayedMs),
-                        color = fgColor.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.labelSmall
+                        color = fgColor.copy(alpha = 0.7f),
+                        fontSize = 8.sp
                     )
                     Text(
                         text = AndroidMediaSessionMonitor.formatDurationMs(activity.durationMs),
-                        color = fgColor.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.labelSmall
+                        color = fgColor.copy(alpha = 0.7f),
+                        fontSize = 8.sp
                     )
                 }
             }
@@ -1304,47 +1289,49 @@ private fun ExpandedMediaCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (engineState.hasMultipleActivities) {
-                IconButton(onClick = onSelectPrevious, modifier = Modifier.size(30.dp)) {
+                IconButton(onClick = onSelectPrevious, modifier = Modifier.size(22.dp)) {
                     Icon(
                         Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Anterior actividad",
-                        tint = fgColor.copy(alpha = 0.8f)
+                        contentDescription = "Anterior",
+                        tint = fgColor.copy(alpha = 0.8f),
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             } else if (activity.canControlVolume) {
                 IconButton(
                     onClick = { onVolumeChange((activity.volumePercent - 10).coerceAtLeast(0)) },
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(22.dp)
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.VolumeDown,
                         contentDescription = "Bajar volumen",
                         tint = fgColor.copy(alpha = 0.85f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onPrevious,
                     enabled = activity.canSkipPrevious,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
                         Icons.Rounded.SkipPrevious,
-                        contentDescription = "Canción anterior",
-                        tint = if (activity.canSkipPrevious) fgColor else fgColor.copy(alpha = 0.35f)
+                        contentDescription = "Anterior",
+                        tint = if (activity.canSkipPrevious) fgColor else fgColor.copy(alpha = 0.35f),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
                 Surface(
                     color = accentColor,
                     shape = CircleShape,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
                         .clickable { onPlayPause() }
                 ) {
@@ -1353,41 +1340,43 @@ private fun ExpandedMediaCard(
                             imageVector = if (activity.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (activity.isPlaying) "Pausar" else "Reproducir",
                             tint = Color.Black,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
                 IconButton(
                     onClick = onNext,
                     enabled = activity.canSkipNext,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
                         Icons.Rounded.SkipNext,
-                        contentDescription = "Siguiente canción",
-                        tint = if (activity.canSkipNext) fgColor else fgColor.copy(alpha = 0.35f)
+                        contentDescription = "Siguiente",
+                        tint = if (activity.canSkipNext) fgColor else fgColor.copy(alpha = 0.35f),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
             if (engineState.hasMultipleActivities) {
-                IconButton(onClick = onSelectNext, modifier = Modifier.size(30.dp)) {
+                IconButton(onClick = onSelectNext, modifier = Modifier.size(22.dp)) {
                     Icon(
                         Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = "Siguiente actividad",
-                        tint = fgColor.copy(alpha = 0.8f)
+                        contentDescription = "Siguiente",
+                        tint = fgColor.copy(alpha = 0.8f),
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             } else if (activity.canControlVolume) {
                 IconButton(
                     onClick = { onVolumeChange((activity.volumePercent + 10).coerceAtMost(100)) },
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(22.dp)
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.VolumeUp,
                         contentDescription = "Subir volumen",
                         tint = fgColor.copy(alpha = 0.85f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
@@ -1447,7 +1436,7 @@ private fun MediaArtworkThumb(
 private fun OverlayAudioWaveIndicator(color: Color) {
     val transition = rememberInfiniteTransition(label = "overlayWaves")
     val b1 by transition.animateFloat(
-        initialValue = 0.3f,
+        initialValue = 0.35f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(380), RepeatMode.Reverse),
         label = "b1"
@@ -1467,13 +1456,13 @@ private fun OverlayAudioWaveIndicator(color: Color) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.height(14.dp)
+        modifier = Modifier.height(12.dp)
     ) {
         listOf(b1, b2, b3).forEach { level ->
             Box(
                 modifier = Modifier
-                    .width(2.5.dp)
-                    .height((13f * level).dp)
+                    .width(2.dp)
+                    .height((11f * level).dp)
                     .clip(CircleShape)
                     .background(color)
             )
@@ -1498,9 +1487,10 @@ private fun ExpandedActivityCard(
 ) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .padding(top = 14.dp, bottom = 4.dp, start = 4.dp, end = 4.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .fillMaxWidth()
+            .wrapContentHeight()
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1509,20 +1499,20 @@ private fun ExpandedActivityCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Surface(
                     color = accentColor.copy(alpha = 0.2f),
                     shape = CircleShape,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(24.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = activityIcon(activity),
                             contentDescription = null,
                             tint = accentColor,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
@@ -1530,7 +1520,8 @@ private fun ExpandedActivityCard(
                     Text(
                         text = activity?.let(::activityPrimaryTitle) ?: "Nexus Capsule",
                         color = fgColor,
-                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1538,7 +1529,7 @@ private fun ExpandedActivityCard(
                         text = activity?.let(::activitySecondarySubtitle)
                             ?: "${deviceProfile?.pixelModel?.displayName ?: "Pixel"} • $timeText",
                         color = fgColor.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 9.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1547,25 +1538,13 @@ private fun ExpandedActivityCard(
             if (activity != null) {
                 IconButton(
                     onClick = { onDismissCurrent(activity.id) },
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(22.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Descartar",
                         tint = fgColor.copy(alpha = 0.75f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            } else {
-                Surface(
-                    color = accentColor.copy(alpha = 0.18f),
-                    shape = CircleShape
-                ) {
-                    Text(
-                        text = "${battery.percent}%",
-                        color = accentColor,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
@@ -1576,7 +1555,7 @@ private fun ExpandedActivityCard(
                 progress = { (activity.progressPercent / 100f).coerceIn(0f, 1f) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
+                    .height(3.dp)
                     .clip(CircleShape),
                 color = accentColor,
                 trackColor = fgColor.copy(alpha = 0.16f)
@@ -1585,55 +1564,60 @@ private fun ExpandedActivityCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (engineState.hasMultipleActivities) {
-                IconButton(onClick = onSelectPrevious, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onSelectPrevious, modifier = Modifier.size(22.dp)) {
                     Icon(
                         Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Anterior actividad",
-                        tint = fgColor
+                        contentDescription = "Anterior",
+                        tint = fgColor,
+                        modifier = Modifier.size(14.dp)
                     )
                 }
                 Text(
                     text = "${engineState.activeIndex + 1}/${engineState.totalActivities}",
                     color = accentColor,
-                    style = MaterialTheme.typography.labelLarge
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
                 )
-                IconButton(onClick = onSelectNext, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onSelectNext, modifier = Modifier.size(22.dp)) {
                     Icon(
                         Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = "Siguiente actividad",
-                        tint = fgColor
+                        contentDescription = "Siguiente",
+                        tint = fgColor,
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
             FilledTonalButton(
                 onClick = onMinimize,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
+                modifier = Modifier.weight(1f).height(24.dp),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
             ) {
                 Icon(
                     Icons.Rounded.CloseFullscreen,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(12.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Minimizar", maxLines = 1)
+                Spacer(modifier = Modifier.width(3.dp))
+                Text("Minimizar", maxLines = 1, fontSize = 9.sp)
             }
             FilledTonalButton(
                 onClick = onOpenApp,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
+                modifier = Modifier.weight(1f).height(24.dp),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
             ) {
                 Icon(
                     Icons.AutoMirrored.Rounded.OpenInNew,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(12.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("App", maxLines = 1)
+                Spacer(modifier = Modifier.width(3.dp))
+                Text("App", maxLines = 1, fontSize = 9.sp)
             }
         }
     }
